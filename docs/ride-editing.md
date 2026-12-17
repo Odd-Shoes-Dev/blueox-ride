@@ -15,7 +15,7 @@ base schema, not in this feature).
 | **Create** | Offer a Ride | — |
 | **Edit** | "Edit" on Ride Details or My Rides (`/rides/:id/edit`) | See rule below |
 | **Adjust seats on the road** | Seats −/+ on the trip bar or My Rides | Unaffected by editing — see [trips-and-seats.md](trips-and-seats.md) |
-| **Cancel** (before departure) | "Cancel Ride" on My Rides | Sets the ride to `cancelled`; it stays in the database (bookings and reviews reference it) and any free bookings on it are cancelled too. There's no hard delete. |
+| **Cancel** (before departure) | "Cancel Ride" on My Rides | Sets the ride to `cancelled`; it stays in the database (bookings and reviews reference it) and any free bookings on it are cancelled too. There's no hard delete — a finished ride can be **archived** instead, to get it out of the list without deleting it; see [archiving-history.md](archiving-history.md). |
 | **Mark completed** (after departure) | "Mark Trip Completed" on My Rides | Sets the ride and its confirmed bookings to `completed` — this is what unlocks reviews (their RLS insert policy requires it). Manual only; nothing marks a ride completed automatically. |
 | **"Didn't happen"** (after departure) | "Didn't happen" next to Mark Trip Completed | For when the ride fell through and nobody used "Cancel Ride" in time. Same cancellation as above (seats freed, free bookings cancelled, paid ones refunded) — a driver isn't stuck choosing between falsely marking a ride "completed" or leaving it sitting there forever. |
 

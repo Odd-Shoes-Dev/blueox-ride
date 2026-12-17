@@ -287,6 +287,17 @@ export async function cancelRide(rideId: string): Promise<{ error: Error | null 
   return { error: error as Error | null }
 }
 
+// Hides (or restores) a finished ride from the driver's own "Driving" list. Nothing is
+// deleted — just a personal view preference (migration 22). The UI only offers this on a
+// completed/cancelled ride, never an active one.
+export async function setRideArchived(rideId: string, archived: boolean): Promise<{ error: Error | null }> {
+  const { error } = await supabase
+    .from('rides')
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', rideId)
+  return { error: error as Error | null }
+}
+
 // Marks a ride and its confirmed bookings as completed, which is what
 // unlocks reviews (the reviews table's RLS insert policy requires the
 // booking to be 'completed'). Two updates rather than one RPC since both

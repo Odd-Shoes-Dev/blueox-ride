@@ -63,6 +63,19 @@ export async function cancelRideRequest(requestId: string): Promise<{ error: Err
   return { error: error as Error | null }
 }
 
+// Hides (or restores) a finished request from the passenger's own "Requests" list. Nothing is
+// deleted — just a personal view preference (migration 22, which also relaxes this table's
+// UPDATE policy to allow it on a non-open request). The UI only offers this once a request is
+// no longer open (cancelled, matched, or expired).
+export async function setRideRequestArchived(requestId: string, archived: boolean): Promise<{ error: Error | null }> {
+  const { error } = await supabase
+    .from('ride_requests')
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', requestId)
+
+  return { error: error as Error | null }
+}
+
 // Atomically creates a ride + booking for the request via the
 // accept_ride_request() RPC and marks the request matched. Returns the new
 // ride id (the driver's own ride, to navigate to). See

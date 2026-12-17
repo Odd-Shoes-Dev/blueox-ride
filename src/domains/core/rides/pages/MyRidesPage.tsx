@@ -24,7 +24,7 @@ import { useToast } from '@/shared/hooks/use-toast'
 import { PageContainer } from '@/shared/components/PageContainer'
 import { ReviewDialog } from '@/domains/core/rides/components/ReviewDialog'
 import { formatCurrency, formatDate, countSuffix, getErrorMessage } from '@/shared/lib/utils'
-import { Calendar, Users, Plus, X, Phone, MessageCircle, Wallet, Star, CheckCircle, ArrowRight, Check, Minus, Pencil, MessageSquare } from 'lucide-react'
+import { Calendar, Users, Plus, X, Phone, MessageCircle, Wallet, Star, CheckCircle, ArrowRight, Check, Minus, Pencil, MessageSquare, Archive, ArchiveRestore } from 'lucide-react'
 import type { RideRequest } from '@/shared/types'
 
 type RideWithBookings = ridesRepository.RideWithBookings
@@ -66,6 +66,11 @@ export default function MyRidesPage() {
   const [reviewedBookingIds, setReviewedBookingIds] = useState<Set<string>>(new Set())
   const [reviewTarget, setReviewTarget] = useState<{ bookingId: string; revieweeId: string; revieweeName: string } | null>(null)
   const [completingRideId, setCompletingRideId] = useState<string | null>(null)
+  // Archived items (finished ones the owner has hidden from their own list) sit in a collapsed
+  // section per tab, off by default, rather than being shown inline every time.
+  const [showArchivedBookings, setShowArchivedBookings] = useState(false)
+  const [showArchivedRequests, setShowArchivedRequests] = useState(false)
+  const [showArchivedRides, setShowArchivedRides] = useState(false)
 
   const [error, setError] = useState<string | null>(null)
   const fetchInProgress = useRef(false)
@@ -344,6 +349,50 @@ export default function MyRidesPage() {
     setCompletingRideId(null)
   }
 
+  // --- Archiving (hide a finished item from the owner's own list; nothing is deleted) ---
+  const archiveErrorToast = (archived: boolean, error: Error) =>
+    toast({
+      title: archived ? 'Could not archive' : 'Could not unarchive',
+      description: error.message,
+      variant: 'destructive',
+    })
+
+  const handleArchiveBooking = async (bookingId: string, archived: boolean) => {
+    const { error } = await bookingsRepository.setBookingArchived(bookingId, archived)
+    if (error) archiveErrorToast(archived, error)
+    else fetchData()
+  }
+
+  const handleArchiveRequest = async (requestId: string, archived: boolean) => {
+    const { error } = await rideRequestsRepository.setRideRequestArchived(requestId, archived)
+    if (error) archiveErrorToast(archived, error)
+    else fetchData()
+  }
+
+  const handleArchiveRide = async (rideId: string, archived: boolean) => {
+    const { error } = await ridesRepository.setRideArchived(rideId, archived)
+    if (error) archiveErrorToast(archived, error)
+    else fetchData()
+  }
+
+  const isBookingFinished = (booking: BookingWithRide) =>
+    booking.status === 'completed' || booking.status === 'cancelled_by_passenger' || booking.status === 'cancelled_by_driver'
+  const isRequestFinished = (request: RideRequest) => request.status !== 'open'
+
+  const handleArchiveAllFinished = async (
+    type: 'bookings' | 'requests' | 'rides',
+    ids: string[]
+  ) => {
+    const archiveOne =
+      type === 'bookings'
+        ? bookingsRepository.setBookingArchived
+        : type === 'requests'
+          ? rideRequestsRepository.setRideRequestArchived
+          : ridesRepository.setRideArchived
+    await Promise.all(ids.map((id) => archiveOne(id, true)))
+    fetchData()
+  }
+
   const getStatusBadge = (status: string, noShow = false) => {
     const styles: Record<string, string> = {
       active: 'bg-green-100 text-green-800',
@@ -432,6 +481,16 @@ export default function MyRidesPage() {
     return direction * (new Date(a.departure_time).getTime() - new Date(b.departure_time).getTime())
   })
 
+  // Archived items (hidden by their own owner) drop out of the main list and into a collapsed
+  // section per tab — see the Archiving handlers above. Nothing here is a status; it's purely a
+  // personal view preference, so it's split off client-side rather than at the query.
+  const visibleBookings = myBookings.filter((b) => !b.archived_at)
+  const archivedBookings = myBookings.filter((b) => b.archived_at)
+  const visibleRequests = myRequests.filter((r) => !r.archived_at)
+  const archivedRequests = myRequests.filter((r) => r.archived_at)
+  const visibleMyRides = sortedMyRides.filter((r) => !r.archived_at)
+  const archivedRides = sortedMyRides.filter((r) => r.archived_at)
+
   // What the cancel dialog is actually about, when it's a booking — a pending-payment one never
   // held a seat, so the usual "goes back to the driver" / refund wording doesn't apply to it.
   const cancelDialogBooking =
@@ -482,19 +541,19 @@ export default function MyRidesPage() {
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="w-full">
               <TabsTrigger value="bookings" className="flex-1">
-                Bookings{countSuffix(myBookings.length)}
+                Bookings{countSuffix(visibleBookings.length)}
               </TabsTrigger>
               <TabsTrigger value="requests" className="flex-1">
-                Requests{countSuffix(myRequests.length)}
+                Requests{countSuffix(visibleRequests.length)}
               </TabsTrigger>
               <TabsTrigger value="driving" className="flex-1">
-                Driving{countSuffix(myRides.length)}
+                Driving{countSuffix(visibleMyRides.length)}
               </TabsTrigger>
             </TabsList>
 
             {/* My Bookings Tab */}
             <TabsContent value="bookings" className="mt-4">
-              {myBookings.length === 0 ? (
+              {visibleBookings.length === 0 && archivedBookings.length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center">
                     <p className="text-muted-foreground mb-4">No bookings yet</p>
@@ -502,8 +561,27 @@ export default function MyRidesPage() {
                   </CardContent>
                 </Card>
               ) : (
+                <>
+                {visibleBookings.filter(isBookingFinished).length > 1 && (
+                  <button
+                    type="button"
+                    className="text-sm text-muted-foreground underline mb-3"
+                    onClick={() =>
+                      handleArchiveAllFinished('bookings', visibleBookings.filter(isBookingFinished).map((b) => b.id))
+                    }
+                  >
+                    Archive all finished
+                  </button>
+                )}
+                {visibleBookings.length === 0 ? (
+                  <Card>
+                    <CardContent className="p-8 text-center">
+                      <p className="text-muted-foreground">All caught up — nothing active right now.</p>
+                    </CardContent>
+                  </Card>
+                ) : (
                 <div className="grid grid-cols-1 gap-3">
-                {myBookings.map((booking) => (
+                {visibleBookings.map((booking) => (
                   <Card key={booking.id} className={previewClass(booking.ride.id)} onClick={previewOnMap(booking.ride)}>
                     <CardContent className="p-4">
                       <div className="flex justify-between items-start mb-3">
@@ -517,7 +595,20 @@ export default function MyRidesPage() {
                             <span className="text-sm font-medium">{booking.ride.destination_name}</span>
                           </div>
                         </div>
-                        {getStatusBadge(booking.status, booking.no_show)}
+                        <div className="flex flex-col items-end gap-1">
+                          {getStatusBadge(booking.status, booking.no_show)}
+                          {isBookingFinished(booking) && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 text-muted-foreground"
+                              aria-label="Archive this booking"
+                              onClick={() => handleArchiveBooking(booking.id, true)}
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mb-3">
@@ -630,6 +721,45 @@ export default function MyRidesPage() {
                   </Card>
                 ))}
                 </div>
+                )}
+
+                {archivedBookings.length > 0 && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      className="text-sm text-muted-foreground underline mb-3"
+                      onClick={() => setShowArchivedBookings((s) => !s)}
+                    >
+                      {showArchivedBookings ? 'Hide archived' : `Archived (${archivedBookings.length})`}
+                    </button>
+                    {showArchivedBookings && (
+                      <div className="grid grid-cols-1 gap-3">
+                        {archivedBookings.map((booking) => (
+                          <Card key={booking.id} className="opacity-70">
+                            <CardContent className="p-4 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium truncate">
+                                  {booking.ride.origin_name} → {booking.ride.destination_name}
+                                </p>
+                                <p className="text-xs text-muted-foreground">{formatDate(booking.ride.departure_time)}</p>
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-shrink-0"
+                                onClick={() => handleArchiveBooking(booking.id, false)}
+                              >
+                                <ArchiveRestore className="w-4 h-4 mr-1.5" />
+                                Unarchive
+                              </Button>
+                            </CardContent>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                </>
               )}
             </TabsContent>
 
@@ -643,7 +773,7 @@ export default function MyRidesPage() {
                 Post a Request
               </Button>
 
-              {myRequests.length === 0 ? (
+              {visibleRequests.length === 0 && archivedRequests.length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center">
                     <p className="text-muted-foreground">
@@ -652,8 +782,27 @@ export default function MyRidesPage() {
                   </CardContent>
                 </Card>
               ) : (
+                <>
+                {visibleRequests.filter(isRequestFinished).length > 1 && (
+                  <button
+                    type="button"
+                    className="text-sm text-muted-foreground underline mb-3"
+                    onClick={() =>
+                      handleArchiveAllFinished('requests', visibleRequests.filter(isRequestFinished).map((r) => r.id))
+                    }
+                  >
+                    Archive all finished
+                  </button>
+                )}
+                {visibleRequests.length === 0 ? (
+                  <Card>
+                    <CardContent className="p-8 text-center">
+                      <p className="text-muted-foreground">Nothing waiting right now.</p>
+                    </CardContent>
+                  </Card>
+                ) : (
                 <div className="grid grid-cols-1 gap-3">
-                {myRequests.map((request) => (
+                {visibleRequests.map((request) => (
                   <Card key={request.id}>
                     <CardContent className="p-4">
                       <div className="flex justify-between items-start mb-3">
@@ -667,7 +816,20 @@ export default function MyRidesPage() {
                             <span className="text-sm font-medium">{request.destination_name}</span>
                           </div>
                         </div>
-                        {getStatusBadge(request.status)}
+                        <div className="flex flex-col items-end gap-1">
+                          {getStatusBadge(request.status)}
+                          {isRequestFinished(request) && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 text-muted-foreground"
+                              aria-label="Archive this request"
+                              onClick={() => handleArchiveRequest(request.id, true)}
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mb-3">
@@ -710,6 +872,45 @@ export default function MyRidesPage() {
                   </Card>
                 ))}
                 </div>
+                )}
+
+                {archivedRequests.length > 0 && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      className="text-sm text-muted-foreground underline mb-3"
+                      onClick={() => setShowArchivedRequests((s) => !s)}
+                    >
+                      {showArchivedRequests ? 'Hide archived' : `Archived (${archivedRequests.length})`}
+                    </button>
+                    {showArchivedRequests && (
+                      <div className="grid grid-cols-1 gap-3">
+                        {archivedRequests.map((request) => (
+                          <Card key={request.id} className="opacity-70">
+                            <CardContent className="p-4 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium truncate">
+                                  {request.origin_name} → {request.destination_name}
+                                </p>
+                                <p className="text-xs text-muted-foreground">{formatDate(request.departure_time)}</p>
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-shrink-0"
+                                onClick={() => handleArchiveRequest(request.id, false)}
+                              >
+                                <ArchiveRestore className="w-4 h-4 mr-1.5" />
+                                Unarchive
+                              </Button>
+                            </CardContent>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                </>
               )}
             </TabsContent>
 
@@ -728,7 +929,7 @@ export default function MyRidesPage() {
                 </Button>
               </div>
 
-              {myRides.length === 0 ? (
+              {visibleMyRides.length === 0 && archivedRides.length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center">
                     <p className="text-muted-foreground">
@@ -737,8 +938,27 @@ export default function MyRidesPage() {
                   </CardContent>
                 </Card>
               ) : (
+                <>
+                {visibleMyRides.filter(isRideFinished).length > 1 && (
+                  <button
+                    type="button"
+                    className="text-sm text-muted-foreground underline mb-3"
+                    onClick={() =>
+                      handleArchiveAllFinished('rides', visibleMyRides.filter(isRideFinished).map((r) => r.id))
+                    }
+                  >
+                    Archive all finished
+                  </button>
+                )}
+                {visibleMyRides.length === 0 ? (
+                  <Card>
+                    <CardContent className="p-8 text-center">
+                      <p className="text-muted-foreground">No active or upcoming rides right now.</p>
+                    </CardContent>
+                  </Card>
+                ) : (
                 <div className="grid grid-cols-1 gap-3">
-                {sortedMyRides.map((ride) => (
+                {visibleMyRides.map((ride) => (
                   <Card key={ride.id} className={previewClass(ride.id)} onClick={previewOnMap(ride)}>
                     <CardContent className="p-4">
                       <div className="flex justify-between items-start mb-3">
@@ -755,6 +975,17 @@ export default function MyRidesPage() {
                         <div className="text-right">
                           {getStatusBadge(ride.status)}
                           <p className="text-sm font-medium mt-1">{formatCurrency(ride.price)}/seat</p>
+                          {isRideFinished(ride) && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 text-muted-foreground mt-1"
+                              aria-label="Archive this ride"
+                              onClick={() => handleArchiveRide(ride.id, true)}
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </div>
 
@@ -975,6 +1206,45 @@ export default function MyRidesPage() {
                   </Card>
                 ))}
                 </div>
+                )}
+
+                {archivedRides.length > 0 && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      className="text-sm text-muted-foreground underline mb-3"
+                      onClick={() => setShowArchivedRides((s) => !s)}
+                    >
+                      {showArchivedRides ? 'Hide archived' : `Archived (${archivedRides.length})`}
+                    </button>
+                    {showArchivedRides && (
+                      <div className="grid grid-cols-1 gap-3">
+                        {archivedRides.map((ride) => (
+                          <Card key={ride.id} className="opacity-70">
+                            <CardContent className="p-4 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium truncate">
+                                  {ride.origin_name} → {ride.destination_name}
+                                </p>
+                                <p className="text-xs text-muted-foreground">{formatDate(ride.departure_time)}</p>
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-shrink-0"
+                                onClick={() => handleArchiveRide(ride.id, false)}
+                              >
+                                <ArchiveRestore className="w-4 h-4 mr-1.5" />
+                                Unarchive
+                              </Button>
+                            </CardContent>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                </>
               )}
             </TabsContent>
           </Tabs>

@@ -60,6 +60,9 @@ export interface Ride {
   car_year: number | null
   created_at: string
   updated_at: string
+  // Set when the driver hides a finished ride from their own "Driving" list. Never affects
+  // what anyone else (a passenger, a reviewer) sees — purely a personal view preference.
+  archived_at?: string | null
 }
 
 export interface CarPhoto {
@@ -139,6 +142,9 @@ export interface Booking {
   church?: Church
   created_at: string
   updated_at: string
+  // Set when the passenger hides a finished booking from their own "Bookings" list. Never
+  // affects what the driver sees — purely a personal view preference.
+  archived_at?: string | null
 }
 
 export interface ChurchCommission {
@@ -220,6 +226,9 @@ export interface RideRequest {
   matched_booking_id: string | null
   created_at: string
   updated_at: string
+  // Set when the passenger hides a finished request from their own "Requests" list. Never
+  // affects what a driver browsing open requests sees — purely a personal view preference.
+  archived_at?: string | null
 }
 
 // API request/response types

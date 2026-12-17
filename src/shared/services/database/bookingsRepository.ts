@@ -96,6 +96,17 @@ export async function cancelBooking(
   return { error: error as Error | null }
 }
 
+// Hides (or restores) a finished booking from the passenger's own "Bookings" list. Nothing is
+// deleted — just a personal view preference (migration 22). The UI only offers this on a
+// completed/cancelled booking, never a confirmed or pending one.
+export async function setBookingArchived(bookingId: string, archived: boolean): Promise<{ error: Error | null }> {
+  const { error } = await supabase
+    .from('bookings')
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', bookingId)
+  return { error: error as Error | null }
+}
+
 export type BookingWithRide = Booking & { ride: Ride }
 
 export async function getBookingWithRide(bookingId: string): Promise<BookingWithRide | null> {
